@@ -1,12 +1,11 @@
-.PHONY: help install install-bridge run-agent run-bridge test lint format langgraph-dev
+.PHONY: help install install-bridge run-agent run-bridge test lint format
 
 help:
 	@echo "Targets:"
 	@echo "  install         Install Python deps (use a venv first)"
 	@echo "  install-bridge  npm install inside bridge/"
-	@echo "  run-agent       Start FastAPI agent on AGENT_PORT (default 8000)"
+	@echo "  run-agent       Start FastAPI ADK agent on AGENT_PORT (default 8000)"
 	@echo "  run-bridge      Start Node WhatsApp bridge"
-	@echo "  langgraph-dev   Run the agent under LangGraph dev server (langgraph.json)"
 	@echo "  test            Run pytest"
 	@echo "  lint            Run ruff check"
 	@echo "  format          Run ruff format"
@@ -23,9 +22,6 @@ run-agent:
 
 run-bridge:
 	node bridge/whatsapp_bridge.js
-
-langgraph-dev:
-	langgraph dev
 
 test:
 	pytest

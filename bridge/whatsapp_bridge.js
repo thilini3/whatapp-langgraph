@@ -74,7 +74,7 @@ client.on('ready', () => {
     if (WHATSAPP_WHITELIST.size > 0) {
         console.log(`[config] WhatsApp whitelist enabled for ${WHATSAPP_WHITELIST.size} number(s).`);
     } else {
-        console.warn('[config] WHATSAPP_WHITELIST is empty; all incoming numbers will be ignored.');
+        console.log('[config] WHATSAPP_WHITELIST is empty; allowing ALL incoming numbers.');
     }
 });
 
@@ -170,6 +170,9 @@ function normalizeWhatsappId(value) {
 }
 
 function isWhitelistedNumber(senderId) {
+    // Empty whitelist = allow all senders. Populate WHATSAPP_WHITELIST in .env
+    // to restrict access to specific numbers.
+    if (WHATSAPP_WHITELIST.size === 0) return true;
     const normalizedSender = normalizeWhatsappId(senderId);
     return normalizedSender.length > 0 && WHATSAPP_WHITELIST.has(normalizedSender);
 }

@@ -1,28 +1,24 @@
 """FastAPI service exposing ``/chat`` for the Node WhatsApp bridge.
 
-Contract (matches ``bridge/whatsapp_bridge.js``):
+Same wire contract as before — the bridge code does not need to change:
 
 * Request:  ``POST /chat``  — ``{session_id, message, sender_name?}``
 * Response: ``200``          — ``{reply}``
 
 Errors are caught and returned as 200 with a friendly fallback reply so the
-bridge can always deliver *something* to the user.
+bridge can always deliver something to the user.
 """
 from __future__ import annotations
 
 import time
 import uuid
 from contextlib import asynccontextmanager
-from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
 from agent.config import get_settings
-from agent.graph import build_graph
-from agent.llm import get_model
 from agent.logging_conf import configure_logging, get_logger
 
 log = get_logger(__name__)
@@ -37,85 +33,80 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    """Reply delivered back to the WhatsApp user."""
-
     reply: str
 
 
 class HealthResponse(BaseModel):
     status: str
+    provider: str
     model: str
-    checkpointer: str
+    mcp_url: str
 
 
 FALLBACK_REPLY = "Sorry, I hit a snag answering that. Please try again in a moment."
 
 
+async def _create_runner():
+    """Factory used by the lifespan. Patched in tests to return a stub."""
+    from agent.agent import build_agent
+    from agent.runner import AgentRunner
+
+    agent, toolset = build_agent()
+    return AgentRunner(agent=agent, toolset=toolset)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Wire up settings, logging and the compiled graph on startup."""
     settings = get_settings()
     configure_logging(settings.log_level)
 
     app.state.settings = settings
-    app.state.graph = build_graph()
-
-    # Eagerly construct the model so the keep-alive HTTP pool is ready, then
-    # optionally fire a tiny request to open the TLS connection before the
-    # first real user message (saves ~100–200ms on first turn).
-    model = get_model()
-    if settings.warmup_on_startup:
-        try:
-            warm_started = time.perf_counter()
-            # ``bind`` overrides generation params for this single call so the
-            # warmup produces at most one token.
-            await model.bind(max_tokens=1).ainvoke([HumanMessage(content="ping")])
-            warm_ms = int((time.perf_counter() - warm_started) * 1000)
-            log.info("llm_warmup_ok", warmup_ms=warm_ms)
-        except Exception as exc:  # noqa: BLE001 — warmup is best-effort
-            log.warning("llm_warmup_failed", error=str(exc))
+    app.state.runner = await _create_runner()
 
     log.info(
         "agent_started",
-        model=settings.openrouter_model,
-        checkpointer=settings.checkpointer,
+        provider=settings.model_provider,
+        model=settings.active_model_id,
         host=settings.agent_host,
         port=settings.agent_port,
-        max_tokens=settings.llm_max_tokens,
-        history_max=settings.history_max_messages,
-        providers=settings.openrouter_providers or "auto",
+        mcp_url=settings.mcp_elastic_apm_url,
     )
     try:
         yield
     finally:
         log.info("agent_stopping")
+        try:
+            await app.state.runner.aclose()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("runner_close_failed", error=str(exc))
 
 
 app = FastAPI(
-    title="Holocron WhatsApp Agent",
-    version="0.1.0",
-    description="LangGraph agent with OpenRouter-backed LLM, called by the whatsapp-web.js bridge.",
+    title="Holocron Elastic APM WhatsApp Agent",
+    version="0.2.0",
+    description=(
+        "Google ADK agent specialised in Elastic APM remote trace investigation, "
+        "fronted by FastAPI for the whatsapp-web.js bridge."
+    ),
     lifespan=lifespan,
 )
 
 
 @app.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
-    settings = get_settings()
+    s = get_settings()
     return HealthResponse(
         status="ok",
-        model=settings.openrouter_model,
-        checkpointer=settings.checkpointer,
+        provider=s.model_provider,
+        model=s.active_model_id,
+        mcp_url=s.mcp_elastic_apm_url,
     )
 
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest) -> ChatResponse:
-    """Run the agent graph for one user turn and return the assistant reply."""
     request_id = uuid.uuid4().hex[:12]
     started = time.perf_counter()
-
-    config: dict[str, Any] = {"configurable": {"thread_id": req.session_id}}
 
     log.info(
         "chat_request",
@@ -126,13 +117,14 @@ async def chat(req: ChatRequest) -> ChatResponse:
     )
 
     try:
-        # ``ainvoke`` runs in the event loop without blocking uvicorn workers.
-        result = await app.state.graph.ainvoke(
-            {"messages": [HumanMessage(content=req.message)]},
-            config=config,
+        reply = await app.state.runner.chat(
+            user_id=req.session_id,  # one ADK user per WhatsApp chat
+            session_id=req.session_id,
+            message=req.message,
         )
-        reply = _extract_reply(result)
-    except Exception as exc:  # noqa: BLE001 — we log+fallback on purpose
+        if not reply:
+            reply = FALLBACK_REPLY
+    except Exception as exc:  # noqa: BLE001
         log.error(
             "chat_error",
             request_id=request_id,
@@ -153,28 +145,7 @@ async def chat(req: ChatRequest) -> ChatResponse:
     return ChatResponse(reply=reply)
 
 
-def _extract_reply(result: dict) -> str:
-    """Pull the last assistant message text out of the graph result."""
-    messages = result.get("messages") or []
-    if not messages:
-        return FALLBACK_REPLY
-    content = messages[-1].content
-    if isinstance(content, str):
-        return content.strip() or FALLBACK_REPLY
-    # Some providers return a list of content blocks — concatenate text parts.
-    if isinstance(content, list):
-        parts = [
-            block.get("text", "")
-            for block in content
-            if isinstance(block, dict) and block.get("type") == "text"
-        ]
-        joined = "\n".join(p for p in parts if p).strip()
-        return joined or FALLBACK_REPLY
-    return str(content)
-
-
 @app.exception_handler(Exception)
 async def _global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    """Last-resort handler so the bridge always gets a well-formed JSON reply."""
     log.error("unhandled_exception", path=request.url.path, error=str(exc), exc_info=True)
     return JSONResponse(status_code=200, content={"reply": FALLBACK_REPLY})
