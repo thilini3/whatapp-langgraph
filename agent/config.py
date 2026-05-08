@@ -1,4 +1,4 @@
-"""Typed application settings for the ADK-based Elastic APM agent.
+"""Typed application settings for the ADK-based SRE router agent.
 
 Loaded from environment / ``.env``. Unknown keys are ignored so the same file
 can also feed the Node WhatsApp bridge.
@@ -41,10 +41,10 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO")
 
     # ---- ADK ----
-    adk_app_name: str = Field(default="holocron-elastic-apm-agent")
+    adk_app_name: str = Field(default="holocron-sre-router-agent")
 
-    # ---- MCP: Elastic APM ----
-    mcp_elastic_apm_url: str = Field(default="http://0.0.0.0:8008/mcp")
+    # ---- MCP: upstream SRE tool ----
+    mcp_sre_url: str = Field(default="http://0.0.0.0:8008/mcp")
     mcp_timeout_seconds: float = Field(default=30.0, ge=1.0)
 
     @property

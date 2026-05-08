@@ -12,7 +12,7 @@ os.environ.setdefault("MODEL_PROVIDER", "openrouter")
 os.environ.setdefault("OPENROUTER_API_KEY", "sk-or-test-key")
 os.environ.setdefault("OPENROUTER_MODEL", "google/gemini-2.5-flash")
 os.environ.setdefault("LOG_LEVEL", "WARNING")
-os.environ.setdefault("MCP_ELASTIC_APM_URL", "http://127.0.0.1:1/mcp")  # unreachable on purpose
+os.environ.setdefault("MCP_SRE_URL", "http://127.0.0.1:1/mcp")  # unreachable on purpose
 
 import pytest  # noqa: E402
 

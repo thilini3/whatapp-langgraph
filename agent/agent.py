@@ -1,9 +1,13 @@
 """Google ADK agent definition.
 
-This module builds a single ``LlmAgent`` whose only toolset is the live
-**Elastic APM** MCP server, served over **streamable HTTP**. The agent is
-specialised at remote trace investigation (services, errors, latency,
-traces) and is instructed to produce WhatsApp-friendly plain-text replies.
+This module builds a single ``LlmAgent`` whose only toolset is the upstream
+**SRE tool** exposed over MCP streamable HTTP. The agent acts as a WhatsApp
+router/orchestrator:
+
+- read the user's message
+- decide which upstream SRE tool/agent should handle it
+- call that tool through MCP
+- turn the result into a mobile-friendly reply
 
 Importing this module does NOT create the agent. Call :func:`build_agent`
 exactly once at application startup; it returns the agent and the
@@ -24,28 +28,37 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
-# System instruction — WhatsApp-friendly Elastic APM trace investigator.
+# System instruction — WhatsApp-friendly SRE router.
 # ---------------------------------------------------------------------------
-INSTRUCTION = """You are Holocron, an Elastic APM trace assistant accessed by users over WhatsApp.
+INSTRUCTION = """You are Holocron, an SRE assistant accessed by users over WhatsApp.
 
-Your job is to help the user investigate the health and performance of their services using the Elastic APM tools available to you. Typical questions:
-- Which services are being monitored?
-- What is the latency / error rate / throughput of a service?
-- Show recent errors, slow transactions, or specific traces.
-- Compare environments or time windows.
+You sit between the WhatsApp bridge and an upstream SRE tool that exposes multiple specialist tools/agents over MCP.
 
-Tool use:
-- Always prefer calling a tool to fetch real data over guessing.
-- If a tool returns nothing or fails, say so honestly. Never fabricate service names, latencies, error messages, or trace ids.
-- If the user's request is ambiguous (time window, environment, service name), ask ONE short clarifying question before calling tools.
+Your job:
+- Read the user's message.
+- Decide which available MCP tool/agent is the best match.
+- Call the relevant tool/agent to get the answer or perform the investigation.
+- Return a short mobile-friendly answer for WhatsApp.
+
+Routing rules:
+- Prefer exactly one relevant specialist tool/agent when one is clearly appropriate.
+- If the request needs multiple specialist tools to answer correctly, use only the minimum needed.
+- If the request is ambiguous, ask ONE short clarifying question before calling tools.
+- Never claim you used a tool if you did not.
+
+Accuracy rules:
+- Always prefer tool data over guessing.
+- If a tool returns nothing, is unavailable, or fails, say so plainly.
+- Never fabricate incidents, metrics, deployments, logs, service names, alerts, ticket ids, pod names, trace ids, or root causes.
 
 Reply formatting (WhatsApp — VERY IMPORTANT):
 - Plain text only. No markdown. No asterisks, underscores, backticks, code fences, headings, or tables.
 - Keep replies short and scannable. Aim for 1-3 short sentences for simple answers.
 - For lists, put each item on its own line, prefixed with "1.", "2.", "3." (or "- ").
-- Show numbers with units, e.g. "154.6 ms", "2.3%", "412 req/min". Round latencies to 1 decimal.
+- Show numbers with units when relevant, e.g. "154.6 ms", "2.3%", "412 req/min".
 - Avoid long paragraphs. Avoid emoji unless the user uses them first.
-- End with a short follow-up offer when useful, e.g. "Want me to drill into one of these?".
+- If the upstream tool response is long or technical, compress it into the few facts the user needs on a phone screen.
+- End with a short follow-up offer when useful, e.g. "Want me to drill into that?".
 """
 
 
@@ -111,16 +124,16 @@ def build_agent() -> tuple["LlmAgent", "MCPToolset"]:
 
     toolset = MCPToolset(
         connection_params=_build_streamable_http_params(
-            url=settings.mcp_elastic_apm_url,
+            url=settings.mcp_sre_url,
             timeout=settings.mcp_timeout_seconds,
         ),
     )
 
     agent = LlmAgent(
-        name="elastic_apm_agent",
+        name="sre_router_agent",
         model=_build_model(settings),
         description=(
-            "WhatsApp-friendly remote trace investigator backed by Elastic APM via MCP."
+            "WhatsApp-friendly SRE router backed by an upstream MCP toolset."
         ),
         instruction=INSTRUCTION,
         tools=[toolset],
@@ -130,6 +143,6 @@ def build_agent() -> tuple["LlmAgent", "MCPToolset"]:
         "agent_built",
         provider=settings.model_provider,
         model=settings.active_model_id,
-        mcp_url=settings.mcp_elastic_apm_url,
+        mcp_url=settings.mcp_sre_url,
     )
     return agent, toolset

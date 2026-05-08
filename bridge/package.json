@@ -1,7 +1,7 @@
 {
   "name": "holocron-whatsapp-bridge",
   "version": "0.1.0",
-  "description": "Node.js whatsapp-web.js bridge that forwards WhatsApp messages to the Holocron LangGraph agent.",
+  "description": "Node.js whatsapp-web.js bridge that forwards WhatsApp messages to the Holocron SRE router agent.",
   "private": true,
   "main": "whatsapp_bridge.js",
   "scripts": {

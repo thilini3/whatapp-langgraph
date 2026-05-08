@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "holocron"
 version = "0.2.0"
-description = "Google ADK agent specialised in Elastic APM remote trace investigation, served to WhatsApp via a whatsapp-web.js bridge."
+description = "Google ADK router agent that forwards WhatsApp requests to upstream SRE MCP tools and returns mobile-friendly responses."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Holocron" }]

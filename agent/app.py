@@ -69,7 +69,7 @@ async def lifespan(app: FastAPI):
         model=settings.active_model_id,
         host=settings.agent_host,
         port=settings.agent_port,
-        mcp_url=settings.mcp_elastic_apm_url,
+        mcp_url=settings.mcp_sre_url,
     )
     try:
         yield
@@ -82,10 +82,10 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Holocron Elastic APM WhatsApp Agent",
+    title="Holocron SRE WhatsApp Router",
     version="0.2.0",
     description=(
-        "Google ADK agent specialised in Elastic APM remote trace investigation, "
+        "Google ADK agent that routes WhatsApp messages to upstream SRE MCP tools, "
         "fronted by FastAPI for the whatsapp-web.js bridge."
     ),
     lifespan=lifespan,
@@ -99,7 +99,7 @@ async def health() -> HealthResponse:
         status="ok",
         provider=s.model_provider,
         model=s.active_model_id,
-        mcp_url=s.mcp_elastic_apm_url,
+        mcp_url=s.mcp_sre_url,
     )
 
 
